@@ -1,0 +1,20 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Environment / secrets
+.env
+.env.*
+
+# ChromaDB generated database
+chroma_db/
+rag/chroma_db/
+
+# Generated outputs
+output/
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.vscode/
