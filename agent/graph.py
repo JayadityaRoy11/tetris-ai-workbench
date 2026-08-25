@@ -1,8 +1,18 @@
-from langgraph.graph import StateGraph, START, END
-from langgraph.prebuilt import ToolNode, tools_condition
+from langgraph.graph import (
+    StateGraph,
+    START,
+    END,
+)
+
+from langgraph.prebuilt import (
+    ToolNode,
+    tools_condition,
+)
 
 from agent.state import AgentState
+
 from agent.nodes import (
+    router_node,
     llm_node,
     TOOLS,
 )
@@ -25,19 +35,45 @@ tool_node = ToolNode(
 builder = StateGraph(AgentState)
 
 
-# Nodes
-builder.add_node("llm", llm_node)
-builder.add_node("tools", tool_node)
+# ---------------------------------------------------------
+# NODES
+# ---------------------------------------------------------
+
+builder.add_node(
+    "router",
+    router_node,
+)
+
+builder.add_node(
+    "llm",
+    llm_node,
+)
+
+builder.add_node(
+    "tools",
+    tool_node,
+)
 
 
-# START → LLM
+# ---------------------------------------------------------
+# EDGES
+# ---------------------------------------------------------
+
+# START → ROUTER
 builder.add_edge(
     START,
+    "router",
+)
+
+
+# ROUTER → LLM
+builder.add_edge(
+    "router",
     "llm",
 )
 
 
-# LLM → tools OR END
+# LLM → TOOLS or END
 builder.add_conditional_edges(
     "llm",
     tools_condition,
@@ -48,7 +84,7 @@ builder.add_conditional_edges(
 )
 
 
-# Tools → LLM
+# TOOLS → LLM
 builder.add_edge(
     "tools",
     "llm",
@@ -56,7 +92,7 @@ builder.add_edge(
 
 
 # ---------------------------------------------------------
-# COMPILE
+# COMPILE GRAPH
 # ---------------------------------------------------------
 
 graph = builder.compile()

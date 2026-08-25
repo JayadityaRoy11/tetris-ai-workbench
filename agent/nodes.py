@@ -1,6 +1,7 @@
 from langchain_ollama import ChatOllama
 
 from agent.state import AgentState
+
 from agent.tools import (
     rag_search,
     execute_python,
@@ -9,17 +10,7 @@ from agent.tools import (
     create_powerpoint,
 )
 
-
-# ---------------------------------------------------------
-# MODEL
-# ---------------------------------------------------------
-
-MODEL_NAME = "qwen2.5:7b"
-
-llm = ChatOllama(
-    model=MODEL_NAME,
-    temperature=0,
-)
+from agent.router_node import classify_prompt
 
 
 # ---------------------------------------------------------
@@ -35,49 +26,138 @@ TOOLS = [
 ]
 
 
-# Give Qwen access to the tools.
-llm_with_tools = llm.bind_tools(TOOLS)
+# ---------------------------------------------------------
+# SPECIALIST MODEL MAP
+# ---------------------------------------------------------
+
+MODEL_MAP = {
+    "general": "qwen2.5:7b",
+    "coding": "qwen2.5:7b",
+    "vision": "qwen2.5vl:7b",
+}
 
 
 # ---------------------------------------------------------
-# SYSTEM INSTRUCTIONS
+# VERIFIED TOOL-CAPABLE AGENT MODEL
+# ---------------------------------------------------------
+
+AGENT_MODEL = "qwen2.5:7b"
+
+
+def get_agent_model():
+
+    print(
+        f"[Model] Using agent/tool model: {AGENT_MODEL}"
+    )
+
+    return ChatOllama(
+        model=AGENT_MODEL,
+        temperature=0,
+    )
+
+# ---------------------------------------------------------
+# MODEL FOR ROUTE
+# ---------------------------------------------------------
+
+def get_model_for_route(route: str):
+
+    model_name = MODEL_MAP.get(
+        route,
+        "qwen2.5:7b",
+    )
+
+    print(f"[Model] Using agent/tool model: {model_name}")
+
+    return ChatOllama(
+        model=model_name,
+        temperature=0,
+    )
+
+
+# ---------------------------------------------------------
+# SYSTEM PROMPT
 # ---------------------------------------------------------
 
 SYSTEM_PROMPT = """
 You are Team Tetris, a local sovereign AI assistant.
 
-You operate entirely through the locally available tools.
+You have access to tools and must use them when the
+user explicitly asks you to perform an operation with a tool.
 
-AVAILABLE TOOLS:
+TOOL RULES:
 
-1. rag_search
-   Use this when the user asks about information that may
-   exist in the private/local document knowledge base.
+1. Use rag_search when the user asks for information
+   contained in the local document knowledge base.
 
-2. execute_python
-   Use this when Python execution, calculations, data processing,
-   or code execution is required.
+2. Use execute_python when the user asks you to:
+   - calculate something using Python,
+   - execute or run Python code,
+   - verify a calculation programmatically,
+   - generate a computed result using code.
 
-3. create_word_document
-   Use this when the user requests a Word/DOCX document.
+3. When execute_python is required, DO NOT calculate the
+   answer yourself. You MUST call execute_python.
 
-4. create_excel_workbook
-   Use this when the user requests an Excel/XLSX workbook.
+4. Use create_word_document when the user requests a DOCX.
 
-5. create_powerpoint
-   Use this when the user requests a PowerPoint/PPTX presentation.
+5. Use create_excel_workbook when the user requests an XLSX.
 
-IMPORTANT RULES:
+6. Use create_powerpoint when the user requests a PPTX.
 
-- Do not invent information from private documents.
-- Use rag_search when the answer should come from the local document
-  knowledge base.
-- Use execute_python when actual computation is required.
-- Use file-generation tools when the user explicitly asks for a file.
-- After receiving a tool result, use it to formulate the final answer.
-- Do not expose internal tool implementation details unless asked.
-- Keep answers concise and accurate.
+7. After a tool returns its result, use that result to
+   produce the final answer.
+
+8. Never pretend that a tool was executed if it was not.
+
+9. Do not invent information from private documents.
 """
+
+
+# ---------------------------------------------------------
+# ROUTER NODE
+# ---------------------------------------------------------
+
+def router_node(state: AgentState):
+
+    messages = state["messages"]
+
+    user_message = None
+
+    for message in reversed(messages):
+
+        if message.type == "human":
+
+            user_message = message.content
+
+            break
+
+    if not user_message:
+
+        return {
+            "route": "general",
+            "route_scores": {},
+        }
+
+    category, scores = classify_prompt(
+        user_message
+    )
+
+    print(
+        f"\n[Router] Category: {category}"
+    )
+
+    print(
+        "[Router] Scores: "
+        + ", ".join(
+            f"{key}={value:.3f}"
+            for key, value in scores.items()
+        )
+    )
+
+    return {
+        "route": category,
+        "route_scores": scores,
+    }
 
 
 # ---------------------------------------------------------
@@ -85,9 +165,19 @@ IMPORTANT RULES:
 # ---------------------------------------------------------
 
 def llm_node(state: AgentState):
-    """
-    Call Qwen with the current conversation state.
-    """
+
+    route = state.get(
+        "route",
+        "general",
+    )
+
+    llm = get_model_for_route(route)
+
+    # Force the selected model to make a tool call.
+    llm_with_tools = llm.bind_tools(
+        TOOLS,
+        tool_choice="required",
+    )
 
     messages = state["messages"]
 
@@ -97,7 +187,7 @@ def llm_node(state: AgentState):
             *messages,
         ]
     )
-
+    
     return {
         "messages": [response]
     }
