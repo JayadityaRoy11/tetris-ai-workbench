@@ -1,6 +1,10 @@
 langgraph
 langchain-core
-docker
+langchain-ollama
+chromadb
+pypdf
 python-docx
 openpyxl
 python-pptx
+requests
+docker
