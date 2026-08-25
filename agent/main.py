@@ -3,6 +3,9 @@ from langchain_core.messages import HumanMessage
 from agent.graph import graph
 
 
+THREAD_ID = "team-tetris-main"
+
+
 def main():
 
     print("=" * 60)
@@ -10,6 +13,12 @@ def main():
     print("=" * 60)
 
     print("Type 'exit' to quit.")
+
+    config = {
+        "configurable": {
+            "thread_id": THREAD_ID
+        }
+    }
 
     while True:
 
@@ -26,7 +35,8 @@ def main():
                 "messages": [
                     HumanMessage(content=question)
                 ]
-            }
+            },
+            config=config,
         )
 
         final_message = result["messages"][-1]

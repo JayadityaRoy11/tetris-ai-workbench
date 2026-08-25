@@ -1,3 +1,8 @@
+import sqlite3
+from pathlib import Path
+
+from langgraph.checkpoint.sqlite import SqliteSaver
+
 from langgraph.graph import (
     StateGraph,
     START,
@@ -188,7 +193,31 @@ builder.add_edge(
 
 
 # ---------------------------------------------------------
-# COMPILE GRAPH
+# LOCAL PERSISTENT MEMORY
 # ---------------------------------------------------------
 
-graph = builder.compile()
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+
+DATA_DIR.mkdir(
+    parents=True,
+    exist_ok=True,
+)
+
+DB_PATH = DATA_DIR / "chat_history.db"
+
+# Create a persistent SQLite connection
+conn = sqlite3.connect(
+    str(DB_PATH),
+    check_same_thread=False,
+)
+
+checkpointer = SqliteSaver(conn)
+
+
+# ---------------------------------------------------------
+# COMPILE GRAPH WITH MEMORY
+# ---------------------------------------------------------
+
+graph = builder.compile(
+    checkpointer=checkpointer
+)
