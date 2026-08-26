@@ -5,9 +5,17 @@ from openpyxl import Workbook
 from pptx import Presentation
 
 
+# ---------------------------------------------------------
+# OUTPUT DIRECTORY
+# ---------------------------------------------------------
+
 OUTPUT_DIR = Path("output")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
+
+# ---------------------------------------------------------
+# WORD DOCUMENT
+# ---------------------------------------------------------
 
 def create_docx(
     filename: str,
@@ -16,6 +24,9 @@ def create_docx(
 ) -> str:
     """
     Create a Word document in the output directory.
+
+    Returns a confirmation message containing
+    the generated file path.
     """
 
     path = OUTPUT_DIR / filename
@@ -32,8 +43,17 @@ def create_docx(
 
     document.save(path)
 
-    return str(path)
+    return (
+        f"File created successfully.\n"
+        f"Type: DOCX\n"
+        f"Filename: {path.name}\n"
+        f"Path: {path}"
+    )
 
+
+# ---------------------------------------------------------
+# EXCEL WORKBOOK
+# ---------------------------------------------------------
 
 def create_xlsx(
     filename: str,
@@ -42,11 +62,15 @@ def create_xlsx(
 ) -> str:
     """
     Create an Excel workbook in the output directory.
+
+    Returns a confirmation message containing
+    the generated file path.
     """
 
     path = OUTPUT_DIR / filename
 
     workbook = Workbook()
+
     worksheet = workbook.active
     worksheet.title = sheet_name
 
@@ -55,8 +79,17 @@ def create_xlsx(
 
     workbook.save(path)
 
-    return str(path)
+    return (
+        f"File created successfully.\n"
+        f"Type: XLSX\n"
+        f"Filename: {path.name}\n"
+        f"Path: {path}"
+    )
 
+
+# ---------------------------------------------------------
+# POWERPOINT
+# ---------------------------------------------------------
 
 def create_pptx(
     filename: str,
@@ -65,33 +98,44 @@ def create_pptx(
 ) -> str:
     """
     Create a PowerPoint presentation.
+
+    Returns a confirmation message containing
+    the generated file path.
     """
 
     path = OUTPUT_DIR / filename
 
     presentation = Presentation()
 
+    # Title slide
     title_slide = presentation.slides.add_slide(
         presentation.slide_layouts[0]
     )
 
     title_slide.shapes.title.text = title
 
+    # Content slides
     for slide_data in slides:
+
         slide = presentation.slides.add_slide(
             presentation.slide_layouts[1]
         )
 
         slide.shapes.title.text = slide_data.get(
             "title",
-            "Untitled"
+            "Untitled",
         )
 
         slide.placeholders[1].text = slide_data.get(
             "content",
-            ""
+            "",
         )
 
     presentation.save(path)
 
-    return str(path)
+    return (
+        f"File created successfully.\n"
+        f"Type: PPTX\n"
+        f"Filename: {path.name}\n"
+        f"Path: {path}"
+    )
