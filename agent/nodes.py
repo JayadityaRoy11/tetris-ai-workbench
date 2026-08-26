@@ -135,7 +135,43 @@ def router_node(state: AgentState):
     messages = state["messages"]
 
     # ---------------------------------------------------------
-    # BUILD RECENT CONVERSATION CONTEXT
+    # CHECK FOR IMAGE INPUT
+    # ---------------------------------------------------------
+
+    for message in reversed(messages):
+
+        if message.type != "human":
+            continue
+
+        content = message.content
+
+        if isinstance(content, list):
+
+            for item in content:
+
+                if isinstance(item, dict):
+
+                    if item.get("type") == "image_url":
+
+                        print(
+                            "\n[Router] Image detected"
+                        )
+
+                        print(
+                            "[Router] Category: vision"
+                        )
+
+                        return {
+                            "route": "vision",
+                            "route_scores": {
+                                "general": 0.0,
+                                "coding": 0.0,
+                                "vision": 1.0,
+                            },
+                        }
+
+    # ---------------------------------------------------------
+    # BUILD RECENT TEXT CONVERSATION CONTEXT
     # ---------------------------------------------------------
 
     conversation_parts = []
@@ -143,15 +179,22 @@ def router_node(state: AgentState):
     for message in messages[-6:]:
 
         if message.type == "human":
-            conversation_parts.append(
-                f"User: {message.content}"
-            )
+
+            content = message.content
+
+            # Ignore structured image content here.
+            if isinstance(content, str):
+
+                conversation_parts.append(
+                    f"User: {content}"
+                )
 
         elif message.type == "ai":
-            # Avoid dumping huge model responses into the router.
+
             content = message.content
 
             if content:
+
                 conversation_parts.append(
                     f"Assistant: {content[-1000:]}"
                 )
@@ -172,7 +215,7 @@ def router_node(state: AgentState):
         }
 
     # ---------------------------------------------------------
-    # ROUTE USING CONVERSATION CONTEXT
+    # SEMANTIC ROUTING
     # ---------------------------------------------------------
 
     category, scores = classify_prompt(
@@ -209,13 +252,35 @@ def llm_node(state: AgentState):
 
     llm = get_model_for_route(route)
 
-    # Force the selected model to make a tool call.
+    messages = state["messages"]
+
+    # ---------------------------------------------------------
+    # VISION MODEL
+    # ---------------------------------------------------------
+    # Qwen2.5-VL does not support Ollama tool calling.
+    # Therefore, do NOT bind tools to the vision model.
+
+    if route == "vision":
+
+        response = llm.invoke(
+            [
+                ("system", SYSTEM_PROMPT),
+                *messages,
+            ]
+        )
+
+        return {
+            "messages": [response]
+        }
+
+    # ---------------------------------------------------------
+    # GENERAL / CODING MODELS
+    # ---------------------------------------------------------
+
     llm_with_tools = llm.bind_tools(
         TOOLS,
         tool_choice="required",
     )
-
-    messages = state["messages"]
 
     response = llm_with_tools.invoke(
         [
@@ -223,7 +288,7 @@ def llm_node(state: AgentState):
             *messages,
         ]
     )
-    
+
     return {
         "messages": [response]
     }
