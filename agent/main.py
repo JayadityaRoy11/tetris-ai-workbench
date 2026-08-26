@@ -3,9 +3,6 @@ from langchain_core.messages import HumanMessage
 from agent.graph import graph
 
 
-THREAD_ID = "team-tetris-main"
-
-
 def main():
 
     print("=" * 60)
@@ -14,11 +11,29 @@ def main():
 
     print("Type 'exit' to quit.")
 
+    # ---------------------------------------------------------
+    # CONVERSATION THREAD
+    # ---------------------------------------------------------
+
+    thread_id = input(
+        "\nEnter conversation ID "
+        "(press Enter for 'default'): "
+    ).strip()
+
+    if not thread_id:
+        thread_id = "default"
+
     config = {
         "configurable": {
-            "thread_id": THREAD_ID
+            "thread_id": thread_id
         }
     }
+
+    print(f"\n[Session] Thread ID: {thread_id}")
+
+    # ---------------------------------------------------------
+    # CHAT LOOP
+    # ---------------------------------------------------------
 
     while True:
 
