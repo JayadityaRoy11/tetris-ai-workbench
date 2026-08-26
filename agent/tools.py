@@ -116,7 +116,6 @@ Rules:
 
     code = response.content.strip()
 
-    # Remove Markdown code fences if Qwen-Coder adds them
     if code.startswith("```"):
         lines = code.splitlines()
 
