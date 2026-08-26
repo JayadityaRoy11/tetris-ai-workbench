@@ -125,25 +125,49 @@ def router_node(state: AgentState):
 
     messages = state["messages"]
 
-    user_message = None
+    # ---------------------------------------------------------
+    # BUILD RECENT CONVERSATION CONTEXT
+    # ---------------------------------------------------------
 
-    for message in reversed(messages):
+    conversation_parts = []
+
+    for message in messages[-6:]:
 
         if message.type == "human":
+            conversation_parts.append(
+                f"User: {message.content}"
+            )
 
-            user_message = message.content
+        elif message.type == "ai":
+            # Avoid dumping huge model responses into the router.
+            content = message.content
 
-            break
+            if content:
+                conversation_parts.append(
+                    f"Assistant: {content[-1000:]}"
+                )
 
-    if not user_message:
+    conversation_context = "\n".join(
+        conversation_parts
+    )
+
+    # ---------------------------------------------------------
+    # FALLBACK
+    # ---------------------------------------------------------
+
+    if not conversation_context:
 
         return {
             "route": "general",
             "route_scores": {},
         }
 
+    # ---------------------------------------------------------
+    # ROUTE USING CONVERSATION CONTEXT
+    # ---------------------------------------------------------
+
     category, scores = classify_prompt(
-        user_message
+        conversation_context
     )
 
     print(
@@ -162,7 +186,6 @@ def router_node(state: AgentState):
         "route": category,
         "route_scores": scores,
     }
-
 
 # ---------------------------------------------------------
 # LLM NODE
