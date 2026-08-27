@@ -1,23 +1,36 @@
-# Python
+# Virtual environment
 .venv/
+venv/
+env/
+
+# Python
 __pycache__/
 *.pyc
-
-data/*.db
 
 # Environment / secrets
 .env
 .env.*
 
-# ChromaDB generated database
+# Local vector databases
 chroma_db/
 rag/chroma_db/
+
+# Local database / memory
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+
+# Private documents
+documents/
+docs_private/
+private_docs/
 
 # Generated outputs
 output/
 
-# OS/editor files
-.DS_Store
-Thumbs.db
-.vscode/
+# Local uploads
+uploads/
 
+# IDE
+.vscode/
+.idea/
