@@ -1,5 +1,7 @@
 from langchain_ollama import ChatOllama
 
+from langchain_core.messages import HumanMessage
+
 from agent.state import AgentState
 
 from agent.tools import (
@@ -123,8 +125,127 @@ TOOL USAGE RULES:
 
 12. When a tool provides the requested result, do not
     independently fabricate or replace that result.
+
+13. When Python code execution fails, inspect the
+    execution error carefully.
+
+14. If the execution failure is caused by incorrect
+    generated code, repair the code and call
+    generate_code again with the corrected implementation.
+
+15. Do not repeatedly generate the same code after
+    an execution failure.
+
+16. Never attempt more than the retry limit provided
+    by the system.
 """
 
+# ---------------------------------------------------------
+# CURRENT MESSAGE IMAGE DETECTION
+# ---------------------------------------------------------
+
+def message_contains_image(message) -> bool:
+    """
+    Check whether the CURRENT human message contains
+    an image.
+
+    This intentionally checks only one message so that
+    an old image in conversation history does not force
+    every later message into the vision route.
+    """
+
+    if not isinstance(message, HumanMessage):
+        return False
+
+    content = message.content
+
+    if not isinstance(content, list):
+        return False
+
+    for item in content:
+
+        if not isinstance(item, dict):
+            continue
+
+        if item.get("type") == "image_url":
+            return True
+
+        if item.get("type") == "image":
+            return True
+
+    return False
+
+# ---------------------------------------------------------
+# IMAGE DETECTION
+# ---------------------------------------------------------
+
+def message_contains_image(message) -> bool:
+    """
+    Check whether a single human message contains
+    an actual image payload.
+    """
+
+    if not isinstance(message, HumanMessage):
+        return False
+
+    content = message.content
+
+    if not isinstance(content, list):
+        return False
+
+    for item in content:
+
+        if not isinstance(item, dict):
+            continue
+
+        if item.get("type") in (
+            "image",
+            "image_url",
+        ):
+            return True
+
+    return False
+
+
+# ---------------------------------------------------------
+# IMAGE FOLLOW-UP DETECTION
+# ---------------------------------------------------------
+
+def refers_to_image(text: str) -> bool:
+    """
+    Detect whether a text-only question is likely referring
+    to an image discussed earlier in the conversation.
+    """
+
+    text = text.lower()
+
+    image_terms = [
+        "image",
+        "picture",
+        "photo",
+        "photograph",
+        "diagram",
+        "flowchart",
+        "figure",
+        "visual",
+        "shown",
+        "shown in it",
+        "shown in the image",
+        "in the image",
+        "in the picture",
+        "in that image",
+        "in that picture",
+        "what does it show",
+        "what is shown",
+        "what was shown",
+        "what was the image",
+        "what image",
+    ]
+
+    return any(
+        term in text
+        for term in image_terms
+    )
 
 # ---------------------------------------------------------
 # ROUTER NODE
@@ -135,79 +256,18 @@ def router_node(state: AgentState):
     messages = state["messages"]
 
     # ---------------------------------------------------------
-    # CHECK FOR IMAGE INPUT
+    # FIND CURRENT USER MESSAGE
     # ---------------------------------------------------------
+
+    current_user_message = None
 
     for message in reversed(messages):
 
-        if message.type != "human":
-            continue
+        if isinstance(message, HumanMessage):
+            current_user_message = message
+            break
 
-        content = message.content
-
-        if isinstance(content, list):
-
-            for item in content:
-
-                if isinstance(item, dict):
-
-                    if item.get("type") == "image_url":
-
-                        print(
-                            "\n[Router] Image detected"
-                        )
-
-                        print(
-                            "[Router] Category: vision"
-                        )
-
-                        return {
-                            "route": "vision",
-                            "route_scores": {
-                                "general": 0.0,
-                                "coding": 0.0,
-                                "vision": 1.0,
-                            },
-                        }
-
-    # ---------------------------------------------------------
-    # BUILD RECENT TEXT CONVERSATION CONTEXT
-    # ---------------------------------------------------------
-
-    conversation_parts = []
-
-    for message in messages[-6:]:
-
-        if message.type == "human":
-
-            content = message.content
-
-            # Ignore structured image content here.
-            if isinstance(content, str):
-
-                conversation_parts.append(
-                    f"User: {content}"
-                )
-
-        elif message.type == "ai":
-
-            content = message.content
-
-            if content:
-
-                conversation_parts.append(
-                    f"Assistant: {content[-1000:]}"
-                )
-
-    conversation_context = "\n".join(
-        conversation_parts
-    )
-
-    # ---------------------------------------------------------
-    # FALLBACK
-    # ---------------------------------------------------------
-
-    if not conversation_context:
+    if current_user_message is None:
 
         return {
             "route": "general",
@@ -215,11 +275,102 @@ def router_node(state: AgentState):
         }
 
     # ---------------------------------------------------------
-    # SEMANTIC ROUTING
+    # CURRENT MESSAGE CONTAINS IMAGE
+    # ---------------------------------------------------------
+
+    if message_contains_image(
+        current_user_message
+    ):
+
+        print("[Router] Image detected")
+        print("[Router] Category: vision")
+
+        return {
+            "route": "vision",
+            "route_scores": {
+                "general": 0.0,
+                "coding": 0.0,
+                "vision": 1.0,
+            },
+        }
+
+    # ---------------------------------------------------------
+    # EXTRACT CURRENT TEXT
+    # ---------------------------------------------------------
+
+    current_text = ""
+
+    if isinstance(
+        current_user_message.content,
+        str,
+    ):
+
+        current_text = (
+            current_user_message.content
+        )
+
+    elif isinstance(
+        current_user_message.content,
+        list,
+    ):
+
+        text_parts = []
+
+        for item in current_user_message.content:
+
+            if (
+                isinstance(item, dict)
+                and item.get("type") == "text"
+            ):
+
+                text = item.get(
+                    "text",
+                    "",
+                )
+
+                if text:
+                    text_parts.append(text)
+
+        current_text = " ".join(
+            text_parts
+        )
+
+    # ---------------------------------------------------------
+    # CHECK WHETHER THIS IS A VISION FOLLOW-UP
+    # ---------------------------------------------------------
+
+    previous_image_exists = False
+
+    for message in messages[:-1]:
+
+        if message_contains_image(message):
+
+            previous_image_exists = True
+            break
+
+    if (
+        previous_image_exists
+        and refers_to_image(current_text)
+    ):
+
+        print("[Router] Previous image referenced")
+        print("[Router] Category: vision")
+
+        return {
+            "route": "vision",
+            "route_scores": {
+                "general": 0.0,
+                "coding": 0.0,
+                "vision": 1.0,
+            },
+        }
+
+    # ---------------------------------------------------------
+    # NORMAL SEMANTIC ROUTING
     # ---------------------------------------------------------
 
     category, scores = classify_prompt(
-        conversation_context
+        current_text
     )
 
     print(
@@ -240,6 +391,83 @@ def router_node(state: AgentState):
     }
 
 # ---------------------------------------------------------
+# PREPARE MESSAGES FOR SELECTED MODEL
+# ---------------------------------------------------------
+
+def prepare_messages_for_model(
+    messages,
+    route: str,
+):
+    """
+    Prepare conversation history for the selected model.
+
+    Vision models receive the original multimodal messages.
+
+    Text-only models receive the text conversation with
+    previous image payloads removed.
+    """
+
+    # Vision route can receive images.
+    if route == "vision":
+        return messages
+
+    cleaned_messages = []
+
+    for message in messages:
+
+        # -------------------------------------------------
+        # HUMAN MULTIMODAL MESSAGE
+        # -------------------------------------------------
+
+        if (
+            message.type == "human"
+            and isinstance(message.content, list)
+        ):
+
+            text_parts = []
+
+            for item in message.content:
+
+                if not isinstance(item, dict):
+                    continue
+
+                # Keep text from the original message.
+                if item.get("type") == "text":
+
+                    text = item.get(
+                        "text",
+                        "",
+                    )
+
+                    if text:
+                        text_parts.append(text)
+
+                # Do NOT pass image payloads to
+                # qwen2.5:7b / other text-only models.
+                elif item.get("type") in (
+                    "image",
+                    "image_url",
+                ):
+
+                    text_parts.append(
+                        "[An image was provided in this earlier message.]"
+                    )
+
+            # Rebuild the message using text only.
+            cleaned_messages.append(
+                HumanMessage(
+                    content="\n".join(text_parts)
+                )
+            )
+
+        else:
+
+            cleaned_messages.append(message)
+
+    return cleaned_messages
+
+
+# ---------------------------------------------------------
 # LLM NODE
 # ---------------------------------------------------------
 
@@ -255,12 +483,20 @@ def llm_node(state: AgentState):
     messages = state["messages"]
 
     # ---------------------------------------------------------
-    # VISION MODEL
+    # VISION ROUTE
     # ---------------------------------------------------------
-    # Qwen2.5-VL does not support Ollama tool calling.
-    # Therefore, do NOT bind tools to the vision model.
+    # qwen2.5vl:7b does not support tool calling in the
+    # current Ollama setup.
+    #
+    # Therefore, vision requests bypass the tool system
+    # and receive the original multimodal messages.
+    # ---------------------------------------------------------
 
     if route == "vision":
+
+        print(
+            "[Vision] Using vision model without tools"
+        )
 
         response = llm.invoke(
             [
@@ -274,7 +510,44 @@ def llm_node(state: AgentState):
         }
 
     # ---------------------------------------------------------
-    # GENERAL / CODING MODELS
+    # GENERAL / CODING ROUTES
+    # ---------------------------------------------------------
+    # Text-only models must NOT receive image payloads
+    # from previous conversation turns.
+    #
+    # prepare_messages_for_model() converts previous
+    # multimodal messages into text-only messages.
+    # ---------------------------------------------------------
+
+    prepared_messages = prepare_messages_for_model(
+        messages,
+        route,
+    )
+
+    # ---------------------------------------------------------
+    # TOOL-CAPABLE MODEL
+    # ---------------------------------------------------------
+
+    llm_with_tools = llm.bind_tools(
+        TOOLS,
+        tool_choice="required",
+    )
+
+    response = llm_with_tools.invoke(
+        [
+            ("system", SYSTEM_PROMPT),
+            *prepared_messages,
+        ]
+    )
+
+    return {
+        "messages": [response]
+    }
+
+    # ---------------------------------------------------------
+    # GENERAL / CODING ROUTES
+    # ---------------------------------------------------------
+    # These models support the tool-calling pipeline.
     # ---------------------------------------------------------
 
     llm_with_tools = llm.bind_tools(

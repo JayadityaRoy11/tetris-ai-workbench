@@ -43,7 +43,10 @@ def main():
     print("=" * 60)
 
     print("Type 'exit' to quit.")
-    print("For images use: /image <path>")
+    print(
+        "For images use: "
+        "/image \"<path>\" <question>"
+    )
 
     # ---------------------------------------------------------
     # CONVERSATION THREAD
@@ -87,15 +90,75 @@ def main():
 
         if question.lower().startswith("/image "):
 
-            image_path = question[7:].strip()
+            image_input = question[7:].strip()
 
-            # Remove surrounding quotes from Windows paths
-            if (
-                len(image_path) >= 2
-                and image_path[0] == image_path[-1]
-                and image_path[0] in ('"', "'")
-            ):
-                image_path = image_path[1:-1]
+            # -------------------------------------------------
+            # EXTRACT IMAGE PATH + OPTIONAL QUESTION
+            # -------------------------------------------------
+
+            if image_input.startswith('"'):
+
+                closing_quote = image_input.find('"', 1)
+
+                if closing_quote == -1:
+
+                    print(
+                        "\n[Vision Error] "
+                        "Missing closing quote around image path."
+                    )
+
+                    continue
+
+                image_path = image_input[
+                    1:closing_quote
+                ]
+
+                user_request = image_input[
+                    closing_quote + 1:
+                ].strip()
+
+            elif image_input.startswith("'"):
+
+                closing_quote = image_input.find("'", 1)
+
+                if closing_quote == -1:
+
+                    print(
+                        "\n[Vision Error] "
+                        "Missing closing quote around image path."
+                    )
+
+                    continue
+
+                image_path = image_input[
+                    1:closing_quote
+                ]
+
+                user_request = image_input[
+                    closing_quote + 1:
+                ].strip()
+
+            else:
+
+                # -------------------------------------------------
+                # PATH WITHOUT QUOTES
+                # -------------------------------------------------
+
+                parts = image_input.split(
+                    maxsplit=1
+                )
+
+                image_path = parts[0]
+
+                user_request = (
+                    parts[1]
+                    if len(parts) > 1
+                    else ""
+                )
+
+            # -------------------------------------------------
+            # LOAD IMAGE
+            # -------------------------------------------------
 
             try:
 
@@ -108,13 +171,22 @@ def main():
                     f"{image_path}"
                 )
 
+                # -------------------------------------------------
+                # IMAGE + USER QUESTION
+                # -------------------------------------------------
+
                 message = HumanMessage(
                     content=[
                         {
                             "type": "text",
                             "text": (
-                                "Analyze this image and "
-                                "answer the user's request."
+                                user_request
+                                if user_request
+                                else (
+                                    "Analyze this image "
+                                    "and describe what "
+                                    "you see."
+                                )
                             ),
                         },
                         {

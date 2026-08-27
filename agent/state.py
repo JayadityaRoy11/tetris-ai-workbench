@@ -15,3 +15,6 @@ class AgentState(MessagesState):
     ] | None
 
     route_scores: dict[str, float]
+
+    # Number of automatic code-repair attempts.
+    code_retry_count: int
